@@ -1,9 +1,11 @@
 package com.yashwant.personalautoclicker
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -24,13 +26,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,25 +49,24 @@ object AutoClickerConfig {
 
 class MainActivity : ComponentActivity() {
 
+    private var accessibilityOn by mutableStateOf(false)
+    private var overlayOn by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        refreshPermissionStatus()
 
         setContent {
             PersonalAutoClickerTheme {
                 AutoClickerScreen(
+                    accessibilityOn = accessibilityOn,
+                    overlayOn = overlayOn,
                     openAccessibilitySettings = {
-                        startActivity(
-                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                        )
+                        showAccessibilityExplanation()
                     },
                     openOverlayPermission = {
-                        if (!Settings.canDrawOverlays(this)) {
-                            val intent = Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:$packageName")
-                            )
-                            startActivity(intent)
-                        }
+                        showOverlayExplanation()
                     },
                     startFloatingControls = {
                         startFloatingControlsIfAllowed()
@@ -78,58 +78,144 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshPermissionStatus()
+    }
 
-        startFloatingControlsIfAllowed()
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+
+        if (hasFocus) {
+            refreshPermissionStatus()
+        }
+    }
+
+    private fun refreshPermissionStatus() {
+        accessibilityOn = AutoClickerService.instance != null
+        overlayOn = Settings.canDrawOverlays(this)
+    }
+
+    private fun showAccessibilityExplanation() {
+        AlertDialog.Builder(this)
+            .setTitle("Allow tap and swipe automation?")
+            .setMessage(
+                "Personal Auto Clicker uses Android Accessibility " +
+                        "to perform the taps and swipes you configure " +
+                        "on the screen, including over other apps.\n\n" +
+                        "These actions can activate buttons and change " +
+                        "things in the app currently on screen. " +
+                        "Check your tap positions before starting.\n\n" +
+                        "This version does not use Accessibility to read " +
+                        "screen text or collect passwords. It does not " +
+                        "send Accessibility data to a server.\n\n" +
+                        "You start sequences using the floating controls. " +
+                        "Use Stop to stop a sequence. You can turn off " +
+                        "this access at any time in Android Accessibility " +
+                        "Settings.\n\n" +
+                        "Choose Agree and continue to open Android " +
+                        "Settings. You will still need to enable " +
+                        "Personal Auto Clicker yourself."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Agree and continue") { _, _ ->
+                startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                )
+            }
+            .show()
+    }
+
+    private fun showOverlayExplanation() {
+        if (Settings.canDrawOverlays(this)) {
+            refreshPermissionStatus()
+            Toast.makeText(
+                this,
+                "Floating controls permission is already enabled.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Allow floating controls?")
+            .setMessage(
+                "Personal Auto Clicker needs permission to display " +
+                        "controls and tap or swipe markers over other apps.\n\n" +
+                        "This lets you position actions and start or stop " +
+                        "your sequences while another app is open.\n\n" +
+                        "You can close the floating controls when finished " +
+                        "and revoke this permission in Android Settings.\n\n" +
+                        "Choose Agree and continue to open the permission " +
+                        "settings. After granting permission, return here " +
+                        "and tap Show Floating Controls."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Agree and continue") { _, _ ->
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
+            .show()
     }
 
     private fun startFloatingControlsIfAllowed() {
-        if (Settings.canDrawOverlays(this)) {
-            startService(
-                Intent(
-                    this,
-                    FloatingControlService::class.java
-                )
-            )
+        refreshPermissionStatus()
+
+        if (!overlayOn) {
+            Toast.makeText(
+                this,
+                "Please allow floating controls first.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
         }
+
+        if (!accessibilityOn) {
+            Toast.makeText(
+                this,
+                "Please enable Personal Auto Clicker in Accessibility Settings first.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        startService(
+            Intent(this, FloatingControlService::class.java)
+        )
     }
 }
 
 @Composable
 fun AutoClickerScreen(
+    accessibilityOn: Boolean,
+    overlayOn: Boolean,
     openAccessibilitySettings: () -> Unit,
     openOverlayPermission: () -> Unit,
     startFloatingControls: () -> Unit
 ) {
-
-    var intervalText by remember {
+    var intervalText by rememberSaveable {
         mutableStateOf(AutoClickerConfig.intervalMs.toString())
     }
 
-    var continuousMode by remember {
+    var continuousMode by rememberSaveable {
         mutableStateOf(AutoClickerConfig.continuousMode)
     }
 
-    var repeatCountText by remember {
+    var repeatCountText by rememberSaveable {
         mutableStateOf(
-            AutoClickerConfig.repeatCount
-                .coerceAtLeast(1)
-                .toString()
+            AutoClickerConfig.repeatCount.coerceAtLeast(1).toString()
         )
     }
-
-    val accessibilityOn = AutoClickerService.instance != null
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(
-                horizontal = 18.dp,
-                vertical = 22.dp
-            ),
+            .padding(horizontal = 18.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-
         Text(
             text = "Personal Auto Clicker",
             style = MaterialTheme.typography.headlineMedium,
@@ -144,39 +230,35 @@ fun AutoClickerScreen(
 
         StatusCard(
             accessibilityOn = accessibilityOn,
+            overlayOn = overlayOn,
             openAccessibilitySettings = openAccessibilitySettings
         )
 
         AutomationSettingsCard(
             intervalText = intervalText,
-            onIntervalChange = {
-                intervalText = it
-            },
+            onIntervalChange = { intervalText = it },
             continuousMode = continuousMode,
-            onContinuousModeChange = {
-                continuousMode = it
-            },
+            onContinuousModeChange = { continuousMode = it },
             repeatCountText = repeatCountText,
-            onRepeatCountChange = {
-                repeatCountText = it
-            }
+            onRepeatCountChange = { repeatCountText = it }
         )
 
         FloatingControlsCard(
+            overlayOn = overlayOn,
             openOverlayPermission = openOverlayPermission,
             showFloatingControls = {
+                val interval = intervalText
+                    .toLongOrNull()
+                    ?.coerceAtLeast(100L)
+                    ?: 1000L
 
-                val interval =
-                    intervalText
-                        .toLongOrNull()
-                        ?.coerceAtLeast(100L)
-                        ?: 1000L
+                val repeats = repeatCountText
+                    .toIntOrNull()
+                    ?.coerceAtLeast(1)
+                    ?: 1
 
-                val repeats =
-                    repeatCountText
-                        .toIntOrNull()
-                        ?.coerceAtLeast(1)
-                        ?: 1
+                intervalText = interval.toString()
+                repeatCountText = repeats.toString()
 
                 AutoClickerConfig.intervalMs = interval
                 AutoClickerConfig.continuousMode = continuousMode
@@ -186,18 +268,16 @@ fun AutoClickerScreen(
             }
         )
 
-        Spacer(
-            modifier = Modifier.height(10.dp)
-        )
+        Spacer(modifier = Modifier.height(10.dp))
     }
 }
 
 @Composable
 private fun StatusCard(
     accessibilityOn: Boolean,
+    overlayOn: Boolean,
     openAccessibilitySettings: () -> Unit
 ) {
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -205,65 +285,42 @@ private fun StatusCard(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
-
         Column(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-
             Text(
                 text = "Status",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Text(
+                text = if (accessibilityOn) {
+                    "Accessibility connected"
+                } else {
+                    "Accessibility not connected"
+                },
+                fontWeight = FontWeight.Medium
+            )
 
-                Column {
-
-                    Text(
-                        text =
-                            if (accessibilityOn)
-                                "Accessibility enabled"
-                            else
-                                "Accessibility disabled",
-                        fontWeight = FontWeight.Medium
-                    )
-
-                    Text(
-                        text = "Ready",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            Text(
+                text = if (overlayOn) {
+                    "Floating controls permission enabled"
+                } else {
+                    "Floating controls permission not enabled"
                 }
+            )
 
-                Surface(
-                    shape = RoundedCornerShape(50.dp),
-                    color =
-                        if (accessibilityOn)
-                            MaterialTheme.colorScheme.primaryContainer
-                        else
-                            MaterialTheme.colorScheme.errorContainer
-                ) {
-
-                    Text(
-                        text =
-                            if (accessibilityOn)
-                                "ON"
-                            else
-                                "OFF",
-                        modifier = Modifier.padding(
-                            horizontal = 14.dp,
-                            vertical = 7.dp
-                        ),
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+            Text(
+                text = if (accessibilityOn && overlayOn) {
+                    "Ready. Tap Show Floating Controls to begin."
+                } else {
+                    "Enable both permissions to use automation."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
@@ -284,32 +341,27 @@ private fun AutomationSettingsCard(
     repeatCountText: String,
     onRepeatCountChange: (String) -> Unit
 ) {
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp)
     ) {
-
         Column(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-
             Text(
                 text = "Automation Settings",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold
             )
 
             OutlinedTextField(
                 modifier = Modifier.fillMaxWidth(),
                 value = intervalText,
                 onValueChange = onIntervalChange,
-                label = {
-                    Text("Default interval (ms)")
-                },
+                label = { Text("Default interval (ms)") },
                 supportingText = {
-                    Text("1000 ms = 1 second")
+                    Text("1000 ms = 1 second. Minimum: 100 ms.")
                 },
                 singleLine = true
             )
@@ -321,11 +373,7 @@ private fun AutomationSettingsCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-
-                Column(
-                    modifier = Modifier.weight(1f)
-                ) {
-
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Continuous mode",
                         fontWeight = FontWeight.Medium
@@ -349,9 +397,7 @@ private fun AutomationSettingsCard(
                 value = repeatCountText,
                 onValueChange = onRepeatCountChange,
                 enabled = !continuousMode,
-                label = {
-                    Text("Repeat count")
-                },
+                label = { Text("Repeat count") },
                 singleLine = true
             )
         }
@@ -360,10 +406,10 @@ private fun AutomationSettingsCard(
 
 @Composable
 private fun FloatingControlsCard(
+    overlayOn: Boolean,
     openOverlayPermission: () -> Unit,
     showFloatingControls: () -> Unit
 ) {
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -371,12 +417,10 @@ private fun FloatingControlsCard(
             containerColor = MaterialTheme.colorScheme.primaryContainer
         )
     ) {
-
         Column(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-
             Text(
                 text = "Floating Automation",
                 style = MaterialTheme.typography.titleMedium,
@@ -390,9 +434,16 @@ private fun FloatingControlsCard(
 
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
-                onClick = openOverlayPermission
+                onClick = openOverlayPermission,
+                enabled = !overlayOn
             ) {
-                Text("Allow Floating Controls")
+                Text(
+                    if (overlayOn) {
+                        "Floating Permission Enabled"
+                    } else {
+                        "Allow Floating Controls"
+                    }
+                )
             }
 
             Button(
