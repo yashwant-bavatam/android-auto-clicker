@@ -54,3 +54,28 @@ Generated APK files, build folders, local configuration files, signing keys, and
 ## Status
 
 Personal learning project — development and testing are ongoing.
+
+## Development setup
+
+1. Open this project in Android Studio and install the required Android SDK and Gradle dependencies.
+2. Build the debug variant and install it on an Android device or emulator you control.
+3. Configure a test profile. Enable accessibility and overlay permissions only after reviewing the disclosure.
+4. Verify start, stop, finite repeats, continuous mode, and saved profiles on a safe test screen.
+
+On Windows, use `gradlew.bat assembleDebug` to build and `gradlew.bat testDebugUnitTest` to run local unit tests once the required SDK, Java and dependencies are installed.
+
+This is an early-stage personal learning and testing application. Device compatibility, production readiness, external adoption and download counts have not been established.
+
+## Privacy
+
+The accessibility configuration enables gestures while disabling retrieval of window content. The overlay permission enables floating controls. Grant these permissions only on a device you control. Stop automation before using sensitive apps and disable the service when no longer needed.
+
+Do not include private screenshots, credentials, account information or third-party app data in bug reports.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+## License
+
+Original project source and documentation are licensed under the MIT license in [LICENSE](LICENSE). Third-party components retain their respective licenses and notice obligations. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
